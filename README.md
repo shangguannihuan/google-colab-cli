@@ -1,6 +1,6 @@
 # Colab CLI
 
-[中文说明（Windows）](README.zh-CN.md)
+[中文说明（Windows）](.github/README.md)
 
 A command-line interface for Google Colab. Provision high-performance CPU, GPU, and TPU runtimes, execute local code, manage remote files, and orchestrate automated cloud pipelines — directly from your terminal.
 

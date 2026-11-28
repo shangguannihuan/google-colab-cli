@@ -1,6 +1,6 @@
 # Colab CLI Windows 版：中文使用说明
 
-[English README](README.md)
+[English README](../README.md)
 
 这是 Google 官方 [Colab CLI](https://github.com/googlecolab/google-colab-cli) 的 Windows 移植版（`windows-port` 分支）。装好以后，你可以在自己的 Windows 10/11 电脑上用命令行申请 Colab 的 CPU、GPU（T4、L4、A100、H100 等）和 TPU，把本地脚本放到云端运行，传文件，用完再释放。
 
