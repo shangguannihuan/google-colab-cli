@@ -447,14 +447,25 @@ class Client:
                     notebook_hash, assignment.token, variant, accelerator, shape
                 )
                 break
-            except (ColabRequestError, requests.exceptions.ReadTimeout) as e:
+            except (
+                ColabRequestError,
+                requests.exceptions.ReadTimeout,
+                requests.exceptions.ConnectionError,
+            ) as e:
                 status = (
                     get_status_code(e) if isinstance(e, ColabRequestError) else None
                 )
                 if status == 412:
                     raise TooManyAssignmentsError(str(e))
+                # A dropped connection (SSL EOF, reset by a proxy/TUN, flaky
+                # Wi-Fi) leaves the POST's outcome unknown, like a read
+                # timeout; the reconcile below makes the retry safe.
                 retryable = isinstance(
-                    e, requests.exceptions.ReadTimeout
+                    e,
+                    (
+                        requests.exceptions.ReadTimeout,
+                        requests.exceptions.ConnectionError,
+                    ),
                 ) or status in (502, 503, 504)
                 if not retryable or attempt >= retries:
                     raise

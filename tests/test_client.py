@@ -105,6 +105,32 @@ def test_assign_recovers_before_another_post(client, mocker, monkeypatch, status
     sleep.assert_called_once_with(10)
 
 
+@pytest.mark.parametrize(
+    "error",
+    [
+        requests.exceptions.SSLError(
+            "EOF occurred in violation of protocol (_ssl.c:2427)"
+        ),
+        requests.exceptions.ConnectionError("Connection aborted."),
+    ],
+)
+def test_assign_recovers_from_dropped_connection(client, mocker, monkeypatch, error):
+    """A connection cut mid-POST (proxy/TUN resets, flaky Wi-Fi) leaves the
+    outcome unknown, exactly like a read timeout: reconcile, then retry."""
+    monkeypatch.setenv("COLAB_CLI_ASSIGN_RETRIES", "3")
+    monkeypatch.setenv("COLAB_CLI_RETRY_BACKOFF", "10")
+    recovered = allocated_assignment()
+    get = mocker.patch.object(
+        client, "_get_assignment", side_effect=[pending_assignment(), recovered]
+    )
+    post = mocker.patch.object(client, "_post_assignment", side_effect=error)
+    sleep = mocker.patch("time.sleep")
+    assert client.assign(uuid.uuid4()) is recovered
+    assert get.call_count == 2
+    post.assert_called_once()
+    sleep.assert_called_once_with(10)
+
+
 def test_assign_refreshes_token_and_uses_bounded_backoff(client, mocker, monkeypatch):
     monkeypatch.setenv("COLAB_CLI_ASSIGN_RETRIES", "3")
     monkeypatch.setenv("COLAB_CLI_RETRY_BACKOFF", "10")
