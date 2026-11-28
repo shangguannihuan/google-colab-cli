@@ -23,6 +23,22 @@ from unittest.mock import MagicMock
 from colab_cli.auth import AuthProvider
 
 
+@pytest.fixture(autouse=True, scope="session")
+def _isolate_home(tmp_path_factory):
+    """Keep tests out of the real ~/.config/colab-cli.
+
+    Every CLI invocation runs `setup_logging`, which appends to
+    ~/.config/colab-cli/colab.log; without this, a test run writes tens of MB
+    of mocked traffic into the developer's real log. Session-scoped because
+    state stores resolve their paths once and cache them.
+    """
+    home = tmp_path_factory.mktemp("home")
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("HOME", str(home))
+        mp.setenv("USERPROFILE", str(home))
+        yield
+
+
 @pytest.fixture(autouse=True)
 def _prompt_toolkit_dummy_output():
     """On Windows, prompt_toolkit needs a real console screen buffer.
