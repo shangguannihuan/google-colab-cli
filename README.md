@@ -7,7 +7,7 @@ Designed to support seamless developer productivity, headless automation, and AI
 [Demo](https://github.com/user-attachments/assets/656226a9-af13-4fdb-8eda-d7de747336a2)
 
 > [!NOTE]
-> **Platform support:** the Colab CLI currently supports **Linux and macOS** only. Windows is not supported at this time.
+> **Platform support:** Linux, macOS and **Windows 10/11** (this `windows-port` branch). On Windows, see [Windows notes](#windows-notes) below.
 
 > [!TIP]
 > Looking for in-notebook, interactive agent-assisted coding instead of a terminal workflow? See the [Colab MCP Server](https://github.com/googlecolab/colab-mcp).
@@ -36,6 +36,34 @@ uv tool install google-colab-cli
 # Using pip
 pip install google-colab-cli
 ```
+
+### Windows notes
+
+Install from a local checkout of this branch (PowerShell or Git Bash):
+
+```powershell
+git clone -b windows-port https://github.com/shangguannihuan/google-colab-cli.git
+uv tool install --force .\google-colab-cli
+colab version
+```
+
+Differences from Linux/macOS:
+
+* **Token storage:** OAuth tokens go to Windows Credential Manager. Tokens longer
+  than its 1280-character limit are transparently split across several entries
+  (`google-colab-cli / oauth_token`, `oauth_token.0`, `oauth_token.1`, ...).
+  `colab logout` removes all of them.
+* **Encoding:** scripts passed to `colab exec -f` are read as UTF-8 (a BOM is
+  accepted). When stdout/stderr are piped or redirected (e.g. by an AI agent),
+  they are written as UTF-8 instead of the ANSI code page (GBK/cp936 etc.).
+  Set `PYTHONIOENCODING` to override.
+* **`colab ssh`:** uses the built-in Windows OpenSSH client
+  (`%SystemRoot%\System32\OpenSSH\ssh.exe`) even when Git Bash puts Git's MSYS
+  `ssh` first on PATH. Install it via *Settings → Optional features → OpenSSH Client*
+  if missing.
+* **`colab update --install`** is not available (Windows locks the running
+  `colab.exe`); run the printed `uv tool install -U ...` command instead.
+* Settings, sessions and logs live in `%USERPROFILE%\.config\colab-cli\`.
 
 ---
 
