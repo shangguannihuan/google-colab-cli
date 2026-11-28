@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import contextlib
 import enum
 import json
 import logging
@@ -128,10 +129,65 @@ def _check_linux_keyring_locked() -> None:
         logger.debug(f"Could not check Linux keyring lock status: {e}")
 
 
+# Windows Credential Manager rejects secrets larger than 2560 bytes (1280 UTF-16
+# characters) with "CredWrite: The stub received bad data" (error 1783). A
+# serialized OAuth token can exceed that, so on Windows long tokens are split
+# across several credentials. The primary entry then only holds a header that
+# records how many chunks follow; short tokens keep the original format.
+_CHUNK_HEADER_PREFIX = "__colab_cli_chunked__:"
+_WIN_CHUNK_SIZE = 1000
+
+
+def _chunk_username(index: int) -> str:
+    return f"{KEYRING_USERNAME}.{index}"
+
+
+def _is_size_limited(backend) -> bool:
+    """True if `backend` is (or chains) the Windows Credential Manager."""
+    try:
+        from keyring.backends.Windows import WinVaultKeyring
+    except Exception:
+        return False
+    if isinstance(backend, chainer.ChainerBackend):
+        return any(isinstance(b, WinVaultKeyring) for b in backend.backends)
+    return isinstance(backend, WinVaultKeyring)
+
+
+def _should_chunk(value: str) -> bool:
+    return len(value) > _WIN_CHUNK_SIZE and _is_size_limited(keyring.get_keyring())
+
+
+def _parse_chunk_count(value: Optional[str]) -> Optional[int]:
+    if not isinstance(value, str) or not value.startswith(_CHUNK_HEADER_PREFIX):
+        return None
+    try:
+        return int(value[len(_CHUNK_HEADER_PREFIX) :])
+    except ValueError:
+        return None
+
+
+def _delete_chunks(backend, start: int, count: int) -> None:
+    for i in range(start, count):
+        with contextlib.suppress(Exception):
+            backend.delete_password(KEYRING_SERVICE_NAME, _chunk_username(i))
+
+
 def _get_token_from_keyring() -> Optional[str]:
     def get_password() -> Optional[str]:
         _check_linux_keyring_locked()
-        return keyring.get_password(KEYRING_SERVICE_NAME, KEYRING_USERNAME)
+        value = keyring.get_password(KEYRING_SERVICE_NAME, KEYRING_USERNAME)
+        count = _parse_chunk_count(value)
+        if count is None:
+            return value
+        parts = []
+        for i in range(count):
+            part = keyring.get_password(KEYRING_SERVICE_NAME, _chunk_username(i))
+            if part is None:
+                # Incomplete write (e.g. interrupted save): treat as no token
+                # so the caller falls back to a fresh sign-in.
+                return None
+            parts.append(part)
+        return "".join(parts)
 
     return _run_with_timeout(get_password, timeout=KEYRING_TIMEOUT_SECONDS)
 
@@ -139,7 +195,30 @@ def _get_token_from_keyring() -> Optional[str]:
 def _save_token_to_keyring(token_json: str) -> None:
     def set_password() -> None:
         _check_linux_keyring_locked()
-        keyring.set_password(KEYRING_SERVICE_NAME, KEYRING_USERNAME, token_json)
+        previous = None
+        if _is_size_limited(keyring.get_keyring()):
+            with contextlib.suppress(Exception):
+                previous = _parse_chunk_count(
+                    keyring.get_password(KEYRING_SERVICE_NAME, KEYRING_USERNAME)
+                )
+        if _should_chunk(token_json):
+            chunks = [
+                token_json[i : i + _WIN_CHUNK_SIZE]
+                for i in range(0, len(token_json), _WIN_CHUNK_SIZE)
+            ]
+            for i, chunk in enumerate(chunks):
+                keyring.set_password(KEYRING_SERVICE_NAME, _chunk_username(i), chunk)
+            keyring.set_password(
+                KEYRING_SERVICE_NAME,
+                KEYRING_USERNAME,
+                f"{_CHUNK_HEADER_PREFIX}{len(chunks)}",
+            )
+            new_count = len(chunks)
+        else:
+            keyring.set_password(KEYRING_SERVICE_NAME, KEYRING_USERNAME, token_json)
+            new_count = 0
+        if previous and previous > new_count:
+            _delete_chunks(keyring.get_keyring(), new_count, previous)
 
     _run_with_timeout(set_password, timeout=KEYRING_TIMEOUT_SECONDS)
 
@@ -166,6 +245,14 @@ def _delete_token_from_keyring() -> bool:
             if isinstance(backend, _NullKeyring):
                 continue
             try:
+                chunk_count = None
+                if _is_size_limited(backend):
+                    with contextlib.suppress(Exception):
+                        chunk_count = _parse_chunk_count(
+                            backend.get_password(KEYRING_SERVICE_NAME, KEYRING_USERNAME)
+                        )
+                if chunk_count:
+                    _delete_chunks(backend, 0, chunk_count)
                 backend.delete_password(KEYRING_SERVICE_NAME, KEYRING_USERNAME)
                 removed = True
             except NotImplementedError:
@@ -263,14 +350,14 @@ def _get_google_auth_credentials(config_path: str) -> Credentials:
     """
     client_config = None
     if os.path.exists(config_path):
-        with open(config_path, "r") as f:
+        with open(config_path, "r", encoding="utf-8") as f:
             client_config = json.load(f)
     else:
         # Last resort: try inlined config
         try:
             config_resource = resources.files("colab_cli").joinpath("oauth_config.json")
             if config_resource.is_file():
-                client_config = json.loads(config_resource.read_text())
+                client_config = json.loads(config_resource.read_text(encoding="utf-8"))
         except Exception as e:
             logger.debug(f"Failed to load inlined config: {e}")
 

@@ -135,7 +135,7 @@ def _resolve_pubkey(identity: Optional[str]) -> str:
             priv_path = expanded
             pub_path = expanded.with_suffix(".pub")
         if pub_path.exists():
-            if pubkey := pub_path.read_text().strip():
+            if pubkey := pub_path.read_text(encoding="utf-8").strip():
                 return pubkey
         target = str(priv_path) if priv_path.exists() else identity
         return _pubkey_from_identity(target)
@@ -144,7 +144,7 @@ def _resolve_pubkey(identity: Optional[str]) -> str:
     for name in _KEY_TYPES:
         candidate = ssh_dir / name
         if candidate.exists():
-            return candidate.read_text().strip()
+            return candidate.read_text(encoding="utf-8").strip()
     typer.echo(
         "[colab] no SSH public key found in ~/.ssh/. Run "
         "`ssh-keygen -t ed25519` to generate one, or pass --identity.",
@@ -494,10 +494,29 @@ def _proxy_command(session: SessionState, identity: Optional[str], mode: str) ->
     return shlex.join(argv)
 
 
+def _ssh_executable() -> str:
+    """Returns the ``ssh`` client to launch.
+
+    On Windows, ``_proxy_command`` quotes the ProxyCommand for CreateProcessW,
+    which is how the built-in Windows OpenSSH client starts it. Git for
+    Windows / MSYS2 ship their own ``ssh.exe`` that runs ProxyCommand through
+    ``/bin/sh`` instead, which mangles that quoting (backslashes in the Python
+    path, etc.). When launched from Git Bash that MSYS client is usually first
+    on PATH, so prefer the system OpenSSH explicitly.
+    """
+    if sys.platform == "win32":
+        system_root = os.environ.get("SystemRoot") or os.environ.get("WINDIR")
+        if system_root:
+            candidate = os.path.join(system_root, "System32", "OpenSSH", "ssh.exe")
+            if os.path.isfile(candidate):
+                return candidate
+    return "ssh"
+
+
 def _ssh_base_args(proxy_command: str, identity: Optional[str]) -> list[str]:
     """Builds the shared ``ssh`` invocation (ProxyCommand + hardening)."""
     args = [
-        "ssh",
+        _ssh_executable(),
         "-o",
         f"ProxyCommand={proxy_command}",
         "-o",

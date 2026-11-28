@@ -110,7 +110,7 @@ def test_windows_openssh_starts_proxy(tmp_path, windows_python, monkeypatch):
     # and its arguments are under test. No network connection is made.
     subprocess.run(
         [
-            "ssh",
+            ssh._ssh_executable(),
             "-F",
             os.devnull,
             "-o",

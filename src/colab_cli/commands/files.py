@@ -154,8 +154,12 @@ def edit(
 
     _, ext = os.path.splitext(remote_path)
 
-    with tempfile.NamedTemporaryFile(suffix=ext) as tf:
-        local_path = tf.name
+    # A NamedTemporaryFile cannot be reopened by name while it is still open on
+    # Windows (it is created with O_TEMPORARY / exclusive sharing), so neither
+    # the download nor the external editor could write to it. A private temp
+    # directory works the same on every platform and is removed on exit.
+    with tempfile.TemporaryDirectory(prefix="colab-edit-") as tmp_dir:
+        local_path = os.path.join(tmp_dir, f"remote{ext}")
 
         try:
             contents.download(remote_path, local_path)

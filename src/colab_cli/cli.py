@@ -173,7 +173,39 @@ utility.register(app)
 usage.register(app)
 
 
+def _python_utf8_mode() -> bool:
+    import sys
+
+    return bool(sys.flags.utf8_mode)
+
+
+def _configure_windows_stdio() -> None:
+    """Make piped/redirected output UTF-8 on Windows.
+
+    On Windows, Python encodes pipes and redirected files with the ANSI code
+    page (e.g. cp936/GBK on Chinese systems). Kernel output routinely contains
+    characters outside it (emoji, box drawing, progress bars), which would
+    raise UnicodeEncodeError and abort the command, and tools that drive the
+    CLI (agents, IDEs) expect UTF-8 anyway. Interactive consoles already use
+    the wide-char console API and are left alone, as is an explicit
+    PYTHONIOENCODING / UTF-8 mode set by the user.
+    """
+    import sys
+
+    if sys.platform != "win32":
+        return
+    if os.environ.get("PYTHONIOENCODING") or _python_utf8_mode():
+        return
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if stream is not None and not stream.isatty():
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main():
+    _configure_windows_stdio()
     app()
 
 

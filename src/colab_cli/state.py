@@ -96,13 +96,13 @@ class _LockedFileStore:
             yield None
             return
         with self._rwlock.read_lock():
-            with open(self.path, "r") as f:
+            with open(self.path, "r", encoding="utf-8") as f:
                 yield f
 
     @contextlib.contextmanager
     def _lock_exclusive(self) -> Iterator[IO]:
         with self._rwlock.write_lock():
-            with open(self.path, "a+", opener=private_opener) as f:
+            with open(self.path, "a+", encoding="utf-8", opener=private_opener) as f:
                 yield f
 
 

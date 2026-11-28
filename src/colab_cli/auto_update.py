@@ -137,7 +137,9 @@ def _get_install_command() -> str:
     """Return the recommended installation command based on the environment."""
     import sys
 
-    if is_self_install_supported() and "/uv/tools/" in sys.executable:
+    # Normalize separators so uv tool installs are recognized on Windows too
+    # (e.g. C:\Users\me\AppData\Roaming\uv\tools\google-colab-cli\...).
+    if "/uv/tools/" in sys.executable.replace("\\", "/"):
         return f"uv tool install -U {PYPI_PACKAGE_NAME}"
     return f"pip install --upgrade {PYPI_PACKAGE_NAME}"
 

@@ -12,6 +12,8 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
+import sys
+
 import keyring
 import keyring.backends.null
 import pytest
@@ -19,6 +21,25 @@ import typer
 from unittest.mock import MagicMock
 
 from colab_cli.auth import AuthProvider
+
+
+@pytest.fixture(autouse=True)
+def _prompt_toolkit_dummy_output():
+    """On Windows, prompt_toolkit needs a real console screen buffer.
+
+    Under pytest stdout is captured, so constructing a PromptSession raises
+    NoConsoleScreenBufferError. Give it a DummyOutput instead.
+    """
+    if sys.platform != "win32":
+        yield
+        return
+    from prompt_toolkit.application import create_app_session
+    from prompt_toolkit.input import create_pipe_input
+    from prompt_toolkit.output import DummyOutput
+
+    with create_pipe_input() as pipe_input:
+        with create_app_session(input=pipe_input, output=DummyOutput()):
+            yield
 
 
 @pytest.fixture(autouse=True)

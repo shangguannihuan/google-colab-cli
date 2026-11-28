@@ -494,7 +494,7 @@ def _extract_command_names(help_output: str) -> list[str]:
 def test_cli_help_commands_sorted_alphabetically():
     """`colab --help` should list subcommands in alphabetical order so that
     users (and docs) can find them deterministically."""
-    result = runner.invoke(app, ["--help"])
+    result = runner.invoke(app, ["--help"], env={"COLUMNS": "200"})
     assert result.exit_code == 0
     names = _extract_command_names(result.output)
     assert names, f"Could not parse command names from help output:\n{result.output}"
@@ -507,7 +507,7 @@ def test_cli_help_commands_sorted_alphabetically():
 def test_cli_help_subcommand_commands_sorted_alphabetically():
     """`colab help` (the help subcommand, no argument) should also list
     subcommands alphabetically — it shares the parent group's renderer."""
-    result = runner.invoke(app, ["help"])
+    result = runner.invoke(app, ["help"], env={"COLUMNS": "200"})
     assert result.exit_code == 0
     names = _extract_command_names(result.output)
     assert names, f"Could not parse command names from help output:\n{result.output}"
