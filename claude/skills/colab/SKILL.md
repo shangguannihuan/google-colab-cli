@@ -141,6 +141,7 @@ colab stop -s gpu1
 | Symptom | Action |
 |---|---|
 | `400` on `colab new --gpu X` | No quota/entitlement for X. Tell the user; offer `--gpu T4` or CPU. |
+| `Service Unavailable` (503) on `colab new --gpu X`, after a few minutes of retries | No free capacity for X right now: H100, G4 and A100 come from a shared pool. Not a quota problem, and nothing was allocated or billed. Retry later or offer the user another GPU. |
 | 401/403 | Auth/scopes. `colab whoami`; ask the user to sign in again (`colab logout`, then `colab sessions`). Never "fix" with `colab auth` (that's VM-side GCP creds). |
 | "Session not found" / 404 | VM was reclaimed. `colab sessions`, then `colab new`; jobs and files on it are gone. |
 | Kernel wedged / exec timeout | `colab restart-kernel -s S` (keeps VM and files). |
