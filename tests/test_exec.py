@@ -477,4 +477,4 @@ def test_cli_exec_closes_the_runtime_when_the_prelude_fails(
     assert result.exit_code != 0
     assert isinstance(result.exception, RuntimeError)
     mock_runtime.stop.assert_called_once()
-    assert mock_runtime.execute_code.call_count == 1  # the script never ran
+    assert mock_runtime.execute_code.call_count == 1

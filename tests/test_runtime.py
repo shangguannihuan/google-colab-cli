@@ -299,6 +299,8 @@ def test_kernel_client_waits_for_a_websocket_that_opens_late(
 def test_kernel_client_closes_a_websocket_that_never_opens(
     monkeypatch, kernel_client_cls
 ):
+    """Closed so its thread (not a daemon) cannot keep the process alive, after
+    the kernel ID is saved so the next command reuses the starting kernel."""
     ws, clock = _late_websocket(monkeypatch, opens_at=None)
     kc = kernel_client_cls.return_value
     kc._manager.client = ws
@@ -310,9 +312,7 @@ def test_kernel_client_closes_a_websocket_that_never_opens(
     with pytest.raises(ConnectionError, match="no connection after 120s"):
         runtime.kernel_client
     assert clock[0] == 120.0
-    # Closed, so its thread (not a daemon) cannot keep the process alive.
     ws.stop_channels.assert_called_once()
-    # Saved before giving up, so the next command reuses the starting kernel.
     assert started == ["kernel-1"]
 
 
