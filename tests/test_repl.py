@@ -266,3 +266,20 @@ def test_repl_key_bindings(mocker):
     mock_event = MagicMock()
     repl_inst.kb.get_bindings_for_keys(("c-j",))[0].handler(mock_event)
     mock_event.current_buffer.insert_text.assert_called_with("\n")
+
+
+def test_cli_repl_closes_the_runtime_when_the_prelude_fails(
+    mock_store, mock_runtime_class, mock_common_state
+):
+    mock_session = MagicMock()
+    mock_session.name = "s1"
+    mock_store.get.return_value = mock_session
+    mock_common_state.resolve_session.return_value = "s1"
+    mock_runtime = mock_runtime_class.return_value
+    mock_runtime.execute_code.side_effect = RuntimeError("Connection was lost.")
+
+    result = runner.invoke(app, ["repl", "-s", "s1"], input="print(1)\n")
+
+    assert result.exit_code != 0
+    assert isinstance(result.exception, RuntimeError)
+    mock_runtime.stop.assert_called_once()

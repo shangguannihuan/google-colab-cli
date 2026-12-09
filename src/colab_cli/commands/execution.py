@@ -298,6 +298,9 @@ def exec_command(
             "os.makedirs('/content', exist_ok=True); os.chdir('/content')"
         )
     except Exception as e:
+        # The websocket thread is not a daemon: close it, or the process
+        # cannot exit after reporting the error.
+        runtime.stop()
         if is_terminal_error(e):
             typer.echo(
                 f"[colab] Session '{name}' appears to be lost (404/401). Cleaning up."
@@ -404,6 +407,7 @@ def repl(
             "import os; os.makedirs('/content', exist_ok=True); os.chdir('/content')"
         )
     except Exception as e:
+        runtime.stop()  # See exec_command: a live websocket blocks exit.
         if is_terminal_error(e):
             typer.echo(
                 f"[colab] Session '{name}' appears to be lost (404/401). Cleaning up."

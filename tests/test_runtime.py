@@ -24,6 +24,7 @@ from mock_kernel import (
     stdout_message,
 )
 
+from colab_cli import runtime as runtime_module
 from colab_cli.runtime import ColabRuntime
 
 
@@ -243,3 +244,87 @@ def test_colab_runtime_stdin_logging():
     mock_history.log_event.assert_any_call(
         "test-s", "input_reply", {"value": "user input"}
     )
+
+
+def _kernel_client_class_name():
+    for name in ("ColabKernelClient", "KernelClient", "JupyterKernelClient"):
+        if hasattr(jupyter_kernel_client, name):
+            return name
+    raise AssertionError("jupyter_kernel_client has no kernel client class")
+
+
+@pytest.fixture
+def kernel_client_cls():
+    with patch.object(jupyter_kernel_client, _kernel_client_class_name()) as cls:
+        yield cls
+
+
+def _late_websocket(monkeypatch, opens_at=None, thread_alive=True):
+    """A websocket client whose connection opens at ``opens_at`` (never if None).
+
+    Each wait on ``connection_ready`` advances the runtime's simulated clock
+    by the wait's timeout. Returns the client and the clock (a one-item list).
+    """
+    clock = [0.0]
+    monkeypatch.setattr(runtime_module.time, "monotonic", lambda: clock[0])
+
+    def wait(timeout=None):
+        if opens_at is not None and clock[0] + timeout >= opens_at:
+            clock[0] = max(clock[0], opens_at)
+            return True
+        clock[0] += timeout
+        return False
+
+    ws = MagicMock()
+    ws.connection_ready.wait.side_effect = wait
+    ws.connection_thread.is_alive.return_value = thread_alive
+    return ws, clock
+
+
+def test_kernel_client_waits_for_a_websocket_that_opens_late(
+    monkeypatch, kernel_client_cls
+):
+    """A kernel on a fresh VM has taken over 30 s to accept the websocket,
+    past the 10 s that jupyter_kernel_client waits before carrying on."""
+    ws, clock = _late_websocket(monkeypatch, opens_at=35.0)
+    kernel_client_cls.return_value._manager.client = ws
+
+    runtime = ColabRuntime("http://url", "token123")
+
+    assert runtime.kernel_client is kernel_client_cls.return_value
+    assert clock[0] == 35.0
+    ws.stop_channels.assert_not_called()
+
+
+def test_kernel_client_closes_a_websocket_that_never_opens(
+    monkeypatch, kernel_client_cls
+):
+    ws, clock = _late_websocket(monkeypatch, opens_at=None)
+    kc = kernel_client_cls.return_value
+    kc._manager.client = ws
+    kc.id = "kernel-1"
+    started = []
+
+    runtime = ColabRuntime("http://url", "token123", on_kernel_started=started.append)
+
+    with pytest.raises(ConnectionError, match="no connection after 120s"):
+        runtime.kernel_client
+    assert clock[0] == 120.0
+    # Closed, so its thread (not a daemon) cannot keep the process alive.
+    ws.stop_channels.assert_called_once()
+    # Saved before giving up, so the next command reuses the starting kernel.
+    assert started == ["kernel-1"]
+
+
+def test_kernel_client_fails_fast_when_the_websocket_closes_unopened(
+    monkeypatch, kernel_client_cls
+):
+    ws, clock = _late_websocket(monkeypatch, opens_at=None, thread_alive=False)
+    kernel_client_cls.return_value._manager.client = ws
+
+    runtime = ColabRuntime("http://url", "token123")
+
+    with pytest.raises(ConnectionError, match="closed before it opened"):
+        runtime.kernel_client
+    assert clock[0] == 1.0
+    ws.stop_channels.assert_called_once()
