@@ -356,3 +356,9 @@ def test_state_store_multiprocess_concurrency(temp_config):
     assert p1.exitcode == 0
     assert p2.exitcode == 0
     assert len(StateStore(temp_config).list()) == 80
+
+
+def test_state_store_accepts_a_bare_file_name(tmp_path, monkeypatch):
+    """`colab --config sessions.json`: dirname is "", and makedirs("") raised."""
+    monkeypatch.chdir(tmp_path)
+    StateStore("sessions.json")
