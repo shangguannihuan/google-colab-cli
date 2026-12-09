@@ -1,6 +1,11 @@
 ---
 log:
+2026-12-09: `integration/repro_windows_ssh/test.py` makes its throwaway key with the `ssh-keygen` beside the client `_ssh_executable` launches: a key from Git's MSYS `ssh-keygen`, which comes first on PATH under Git Bash, kept the temp directory's inherited ACL, and System32 OpenSSH refused it as too open.
+2026-12-09: On Windows, `_ssh_null_device` asks the client `_ssh_executable` launches (System32 OpenSSH when present) rather than the first `ssh` on PATH, so under Git Bash, where Git's MSYS `ssh` comes first, System32 OpenSSH gets `UserKnownHostsFile=nul` instead of `/dev/null`.
 2026-12-08: Under Git Bash, `-- CMD` arguments go through `colab_cli.msys.to_remote`, so `colab ssh -- ls /content` lists `/content` instead of `C:/Program Files/Git/content`.
+2026-12-05: `colab ssh` now passes `-o ControlMaster=no -o ControlPath=none` so `Host *` multiplexing in `~/.ssh/config` cannot route commands for one session to another session's runtime (discussion #247).
+2026-12-04: `colab ssh` no longer sends an `Origin` header on the `/colab/ssh` upgrade (`suppress_origin=True`); the runtime rejects an upgrade that carries one with HTTP 403.
+2026-11-27: Fixed `colab ssh` under Git for Windows' MSYS `ssh` (`/usr/bin/ssh` in Git Bash): ProxyCommand path arguments now use forward slashes on Windows (bash stripped the backslashes, failing with `D:Projects...python.exe: not found`), and `UserKnownHostsFile` is `/dev/null` when `ssh.exe` is an MSYS/Cygwin build (it wrote the host key to a `./nul` file). Native Windows OpenSSH keeps `nul`. Verified live from Git Bash and PowerShell (OpenSSH_for_Windows 9.5), and `integration/repro_windows_ssh/test.py` passed.
 2026-11-23: Updated `integration/repro_windows_ssh/test.py` to check cached OAuth2 credentials via the OS `keyring` (`KEYRING_SERVICE_NAME` / `KEYRING_USERNAME`) instead of the removed `TOKEN_CONFIG_PATH`, and added portable import and prerequisite-skip regression tests in `tests/test_windows_ssh.py`.
 2026-11-09: `--identity/-i` now accepts either a `.pub` public key or a private key path: `_resolve_pubkey` reads the `.pub` file directly when present before falling back to `_pubkey_from_identity` (`ssh-keygen -y -f`), and `_ssh_base_args` strips `.pub` for `ssh -i` when the sibling private key exists on disk.
 2026-10-29: Removed the `colab console` subcommand, so `colab ssh` is the interactive shell on the runtime. Dropped console behavior from the Windows validation caveat.
@@ -108,7 +113,17 @@ session (never creating one); every word from CMD on goes to CMD, flags too.
    falls back to the login home.
    On native Windows, the ProxyCommand uses `subprocess.list2cmdline` for
    CreateProcessW argument parsing; POSIX systems continue to use `shlex.join`.
-   The local `UserKnownHostsFile` uses `os.devnull` (`nul` on Windows).
+   Path arguments (the interpreter, `--config`, `--identity`) are emitted with
+   forward slashes on Windows: Git for Windows' MSYS `ssh` (`/usr/bin/ssh` in
+   Git Bash) runs ProxyCommand as `bash -c "exec <cmd>"`, which strips unquoted
+   backslashes, while CreateProcessW and Python accept `D:/...` unchanged.
+   On Windows the client is `%SystemRoot%\System32\OpenSSH\ssh.exe` when it
+   exists (`_ssh_executable`), even when Git for Windows' MSYS `ssh` comes
+   first on PATH, as it does in Git Bash; otherwise the first `ssh` on PATH.
+   The local `UserKnownHostsFile` uses `os.devnull` (`nul` on Windows), except
+   when that client is an MSYS/Cygwin build (`msys-2.0.dll` or
+   `cygwin1.dll` beside `ssh.exe`): those treat `nul` as a regular file and
+   write the host key to `./nul`, so they get `/dev/null`.
 4. **`--proxy-mode` bridge**: Bridges the WebSocket ↔ stdin/stdout for use as an
    OpenSSH `ProxyCommand`. Honors every flag: `-s NAME` creates the session if
    missing (creation output routed to stderr so stdout stays the clean ssh byte
@@ -196,6 +211,11 @@ interpreter installed under a path with spaces. Assertions check exact argv
 preservation for spaces, quotes, shell punctuation, backslashes, Unicode, and
 identity paths. A separate test launches the real Windows OpenSSH client with
 a local stub ProxyCommand and verifies its argv, without contacting Colab.
+When Git for Windows is installed, the ProxyCommand is also run through its
+`bash -c "exec ..."` (how MSYS `ssh` launches it) with interpreters under
+paths with and without spaces. The null-device choice is checked for native
+OpenSSH, for MSYS/Cygwin `ssh.exe` layouts, and for System32 OpenSSH launched
+while MSYS `ssh` comes first on PATH.
 Portable tests also check registration without SIGHUP, the local null
 device, and `integration/repro_windows_ssh/test.py` import and prerequisite
 skip paths across platforms. Existing POSIX shell quoting and teardown tests
@@ -209,8 +229,13 @@ self-update require separate platform validation.
 live test using OAuth2 credentials cached in the OS keyring. It creates a CPU
 runtime, executes a remote command through the generated ProxyCommand with a key
 path containing spaces, exercises `--rm`, and cleans up the recorded endpoint on
-failure. Exit 77 is a prerequisite skip, not a successful live validation.
+failure. The key comes from the `ssh-keygen` beside the client `colab ssh`
+launches: System32 OpenSSH refuses a key that Git's MSYS `ssh-keygen` wrote
+into a temp directory, because it keeps the directory's inherited ACL. Exit 77
+is a prerequisite skip, not a successful live validation.
 
 The native Windows live test passed on 2026-10-20 with Python 3.12.14 and the
-Windows OpenSSH client. This validates remote command execution and cleanup
+Windows OpenSSH client, and again on 2026-12-09 with Python 3.12.14 from Git
+Bash, where Git's MSYS `ssh` comes first on PATH and System32 OpenSSH is the
+client launched. This validates remote command execution and cleanup
 for this SSH path, not overall native Windows feature parity.

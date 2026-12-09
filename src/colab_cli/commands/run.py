@@ -31,6 +31,7 @@ See docs/05_run_command.md for the full design.
 """
 
 import datetime
+import logging
 import os
 import uuid
 from typing import List, Optional
@@ -39,12 +40,8 @@ import typer
 from typing_extensions import Annotated
 
 from colab_cli.client import (
-    Accelerator,
-    ColabRequestError,
-    HIGH_MEM_ONLY_ACCELERATORS,
+    HIGH_MEM_MACHINES,
     PostAssignmentResponse,
-    Shape,
-    TooManyAssignmentsError,
 )
 from colab_cli.commands.execution import (
     _build_env_prelude,
@@ -55,12 +52,15 @@ from colab_cli.commands.execution import (
 from colab_cli.commands.session import (
     GPU_ACCELERATORS,
     TPU_ACCELERATORS,
+    assign_runtime,
     resolve_runtime_options,
 )
 from colab_cli.msys import to_remote
 from colab_cli.runtime import ColabRuntime
 from colab_cli.state import SessionState
-from colab_cli.utils import get_status_code, is_terminal_error
+from colab_cli.utils import is_terminal_error
+
+logger = logging.getLogger(__name__)
 
 
 def _build_script_payload(
@@ -193,7 +193,8 @@ def run_command(
             "--high-mem",
             help=(
                 "Request a high-RAM machine shape. Requires Colab Pro or Pro+ "
-                "entitlement. Ignored for L4 and TPU accelerators."
+                "entitlement. Ignored for single-shape accelerators "
+                "(G4, L4, H100, v5e1, v6e1)."
             ),
         ),
     ] = False,
@@ -250,7 +251,7 @@ def run_command(
     name = session or f"run-{uuid.uuid4().hex[:6]}"
     variant, accelerator, shape = resolve_runtime_options(gpu, tpu, high_mem=high_mem)
 
-    if high_mem and accelerator in HIGH_MEM_ONLY_ACCELERATORS:
+    if high_mem and accelerator not in HIGH_MEM_MACHINES:
         typer.echo(
             "[colab] --high-mem ignored: this accelerator only offers one "
             "machine shape.",
@@ -258,32 +259,9 @@ def run_command(
         )
 
     typer.echo(f"[colab] Creating session '{name}'...", err=True)
-    try:
-        res = state.client.assign(
-            uuid.uuid4(), variant=variant, accelerator=accelerator, shape=shape
-        )
-    except TooManyAssignmentsError:
-        # Mirror `colab new`'s friendly precondition-failed message.
-        typer.echo(
-            "[colab] Allocation refused (precondition failed). This can mean "
-            "too many active sessions, or a temporary usage or capacity "
-            "limit for the requested runtime. Run `colab stop` to free up a "
-            "session, wait and retry, or try a different accelerator.",
-            err=True,
-        )
-        raise typer.Exit(code=1)
-    except ColabRequestError as e:
-        # Mirror `colab new`'s friendly accelerator-quota message.
-        if get_status_code(e) == 400 and accelerator != Accelerator.NONE:
-            typer.echo(
-                f"[colab] Backend rejected accelerator '{accelerator.value}'. "
-                "You may not have quota or entitlement for this accelerator on "
-                "your account. Try a different one (e.g. --gpu T4) or omit "
-                "--gpu/--tpu for a CPU runtime.",
-                err=True,
-            )
-            raise typer.Exit(code=1)
-        raise
+    res = assign_runtime(
+        state.client, variant=variant, accelerator=accelerator, shape=shape
+    )
 
     if isinstance(res, PostAssignmentResponse):
         token = res.runtime_proxy_info.token
@@ -310,9 +288,7 @@ def run_command(
         ),
         variant=variant.value,
         accelerator=accelerator.value,
-        machine_shape=(
-            Shape.HIGH_RAM.name if shape == Shape.HIGH_RAM else Shape.STANDARD.name
-        ),
+        machine_shape=shape.name,
     )
 
     state.store.add(s)
@@ -415,9 +391,9 @@ def _teardown(name: str, s: SessionState, *, reason: str) -> None:
     """Best-effort full session teardown: ask the remote kernel to shut down,
     unassign the VM, and remove local state.
 
-    Mirrors `commands.session.stop` but with a richer history event reason and
-    swallowing all errors (we don't want a teardown failure to mask the user's
-    exit code).
+    Errors are logged rather than raised so a teardown failure never masks the
+    script's exit code. Local state is only removed after `unassign` succeeds
+    so the session remains addressable via `colab stop`.
     """
     from colab_cli.common import state
 
@@ -433,8 +409,14 @@ def _teardown(name: str, s: SessionState, *, reason: str) -> None:
 
     try:
         state.client.unassign(s.endpoint)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.warning("Failed to unassign session '%s' (%s): %s", name, s.endpoint, e)
+        typer.echo(
+            f"[colab] Failed to stop session '{name}' ({e}). "
+            f"Run `colab stop -s {name}` to retry.",
+            err=True,
+        )
+        return
 
     try:
         state.store.remove(name)

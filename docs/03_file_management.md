@@ -52,7 +52,7 @@ Git Bash rewrites arguments that look like POSIX paths before it starts a Window
 ## Implementation Details
 - **Base URL**: The backend URL obtained during session assignment.
 - **Proxy Token**: The `colab-runtime-proxy-token` is required for each request.
-- **Error Handling**: Handle 404 (not found) and 403 (unauthorized).
+- **Error Handling**: Handle 404 (not found) and re-raise other HTTP and transport errors without the request URL so `colab-runtime-proxy-token` is not exposed in error output.
 - **Large Files**: The Contents API might have limitations for very large files. If so, we'll implement a fallback via the kernel (streaming chunks).
 
 ## Testing Strategy

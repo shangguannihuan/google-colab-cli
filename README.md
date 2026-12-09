@@ -60,12 +60,24 @@ Differences from Linux/macOS:
   they are written as UTF-8 instead of the ANSI code page (GBK/cp936 etc.).
   Set `PYTHONIOENCODING` to override.
 * **`colab ssh`:** uses the built-in Windows OpenSSH client
-  (`%SystemRoot%\System32\OpenSSH\ssh.exe`) even when Git Bash puts Git's MSYS
-  `ssh` first on PATH. Install it via *Settings → Optional features → OpenSSH Client*
-  if missing.
-* **`colab update --install`** is not available (Windows locks the running
-  `colab.exe`); run the printed `uv tool install -U ...` command instead.
+  (`%SystemRoot%\System32\OpenSSH\ssh.exe`) even when Git's MSYS `ssh` comes
+  first on PATH, as it does in Git Bash. Install it via *Settings → Optional
+  features → OpenSSH Client* if missing; without it the first `ssh` on PATH is
+  used, and Git's MSYS `ssh` works too. It needs `~/.ssh/id_ed25519` or
+  `id_ecdsa` (create one with `ssh-keygen -t ed25519`), or `--identity`.
+* **Updating:** `colab update --install` is not available (Windows locks the
+  running `colab.exe`), and the `uv tool install -U google-colab-cli` command
+  that update notices print would replace this port with the PyPI build. Pull
+  this branch and re-run `uv tool install --force .\google-colab-cli` instead.
 * Settings, sessions and logs live in `%USERPROFILE%\.config\colab-cli\`.
+
+### Google Antigravity Plugin
+
+Install the bundled [`colab-operator`](skills/colab-operator/SKILL.md) skill and [Colab MCP Server](https://github.com/googlecolab/colab-mcp) (requires [`uv`](https://docs.astral.sh/uv/)) in [Google Antigravity](https://antigravity.google):
+
+```bash
+agy plugin install https://github.com/googlecolab/google-colab-cli
+```
 
 ---
 
@@ -177,7 +189,7 @@ colab stop -s analysis
 
 ## Usage Notes
 
-* **Machine shape:** Use `--high-mem` with `colab new`, `colab run`, or `colab ssh` (when auto-creating a runtime) to request a high-RAM machine shape. Requires Colab Pro or Pro+ entitlement for supported accelerators (CPU, T4, A100, etc.). L4 and TPU runtimes ignore this flag because they only offer one shape. Machine shape is shown in `colab sessions` and `colab status`.
+* **Machine shape:** Use `--high-mem` with `colab new`, `colab run`, or `colab ssh` (when auto-creating a runtime) to request a high-RAM machine shape. Requires Colab Pro or Pro+ entitlement for supported accelerators (CPU, T4, A100, etc.). Single-shape runtimes (G4, L4, H100, v5e1, v6e1) ignore this flag. Machine shape is shown in `colab sessions` and `colab status`.
 * **TTY Requirements:** `colab repl` and interactive `colab ssh` expect a local TTY. When running inside automated scripts or pipelines, pipe stdin to `colab repl` (e.g., `echo "print(1)" | colab repl`) to trigger its non-interactive mode, or run one-shot shell commands with `colab ssh -s NAME -- CMD` (e.g., `colab ssh -s NAME -- ls /content`); pass untrusted values as separate arguments (after `--` where the program accepts it), since a single argument is a remote shell line. `colab ssh` needs a local `ssh` client and key, so where it can't work (no client or key, a tool not on the minimal ssh environment's `PATH`, or the runtime's concurrent SSH connections in use), pipe the commands to `colab exec` with IPython's `!` prefix (e.g., `echo '!ls /content' | colab exec`); each `!` line is its own shell and IPython expands `{expr}` and `$name` in it, so start a multi-line script with `%%bash` and keep untrusted text out of `!` lines.
 * **Transparent Code Execution:** When calling `colab exec -f file.py`, the CLI reads the file locally and transmits its content to the remote kernel. You do not need to manually upload files before execution.
 * **Storage & State Paths:** Session tokens and metadata are stored at `~/.config/colab-cli/sessions.json`. Global CLI settings are located at `~/.config/colab-cli/settings.json`. These can be customized or isolated via the global `--config` flag.
