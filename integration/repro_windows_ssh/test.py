@@ -30,12 +30,23 @@ import keyring
 from keyring.errors import KeyringError
 
 from colab_cli.auth import KEYRING_SERVICE_NAME, KEYRING_USERNAME
-from colab_cli.commands.ssh import _proxy_command, _ssh_base_args
+from colab_cli.commands.ssh import _proxy_command, _ssh_base_args, _ssh_executable
 from colab_cli.common import State
 
 
 def has_oauth2_token() -> bool:
     return bool(keyring.get_password(KEYRING_SERVICE_NAME, KEYRING_USERNAME))
+
+
+def ssh_keygen() -> str:
+    """The ssh-keygen that ships with the ssh client ``colab ssh`` launches.
+
+    Git for Windows' MSYS ssh-keygen, often first on PATH, leaves the key with
+    the temp directory's inherited ACL, which System32 OpenSSH rejects as too
+    open. The Windows build writes an owner-only ACL.
+    """
+    sibling = Path(_ssh_executable()).with_name("ssh-keygen.exe")
+    return str(sibling) if sibling.is_file() else "ssh-keygen"
 
 
 def colab(*args, check=True):
@@ -73,7 +84,7 @@ def main():
         with tempfile.TemporaryDirectory(prefix="colab ssh ") as directory:
             key = str(Path(directory) / "id_ed25519")
             subprocess.run(
-                ["ssh-keygen", "-t", "ed25519", "-N", "", "-f", key],
+                [ssh_keygen(), "-t", "ed25519", "-N", "", "-f", key],
                 check=True,
                 timeout=30,
             )
