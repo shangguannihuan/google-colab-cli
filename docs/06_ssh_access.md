@@ -1,5 +1,6 @@
 ---
 log:
+2026-12-09: On Windows, `_ssh_null_device` asks the client `_ssh_executable` launches (System32 OpenSSH when present) rather than the first `ssh` on PATH, so under Git Bash, where Git's MSYS `ssh` comes first, System32 OpenSSH gets `UserKnownHostsFile=nul` instead of `/dev/null`.
 2026-12-08: Under Git Bash, `-- CMD` arguments go through `colab_cli.msys.to_remote`, so `colab ssh -- ls /content` lists `/content` instead of `C:/Program Files/Git/content`.
 2026-12-05: `colab ssh` now passes `-o ControlMaster=no -o ControlPath=none` so `Host *` multiplexing in `~/.ssh/config` cannot route commands for one session to another session's runtime (discussion #247).
 2026-12-04: `colab ssh` no longer sends an `Origin` header on the `/colab/ssh` upgrade (`suppress_origin=True`); the runtime rejects an upgrade that carries one with HTTP 403.
@@ -115,8 +116,11 @@ session (never creating one); every word from CMD on goes to CMD, flags too.
    forward slashes on Windows: Git for Windows' MSYS `ssh` (`/usr/bin/ssh` in
    Git Bash) runs ProxyCommand as `bash -c "exec <cmd>"`, which strips unquoted
    backslashes, while CreateProcessW and Python accept `D:/...` unchanged.
+   On Windows the client is `%SystemRoot%\System32\OpenSSH\ssh.exe` when it
+   exists (`_ssh_executable`), even when Git for Windows' MSYS `ssh` comes
+   first on PATH, as it does in Git Bash; otherwise the first `ssh` on PATH.
    The local `UserKnownHostsFile` uses `os.devnull` (`nul` on Windows), except
-   when the `ssh` on PATH is an MSYS/Cygwin build (`msys-2.0.dll` or
+   when that client is an MSYS/Cygwin build (`msys-2.0.dll` or
    `cygwin1.dll` beside `ssh.exe`): those treat `nul` as a regular file and
    write the host key to `./nul`, so they get `/dev/null`.
 4. **`--proxy-mode` bridge**: Bridges the WebSocket ↔ stdin/stdout for use as an
@@ -209,7 +213,8 @@ a local stub ProxyCommand and verifies its argv, without contacting Colab.
 When Git for Windows is installed, the ProxyCommand is also run through its
 `bash -c "exec ..."` (how MSYS `ssh` launches it) with interpreters under
 paths with and without spaces. The null-device choice is checked for native
-OpenSSH and for MSYS/Cygwin `ssh.exe` layouts.
+OpenSSH, for MSYS/Cygwin `ssh.exe` layouts, and for System32 OpenSSH launched
+while MSYS `ssh` comes first on PATH.
 Portable tests also check registration without SIGHUP, the local null
 device, and `integration/repro_windows_ssh/test.py` import and prerequisite
 skip paths across platforms. Existing POSIX shell quoting and teardown tests

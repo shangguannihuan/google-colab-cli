@@ -235,6 +235,26 @@ def test_native_windows_ssh_keeps_nul(tmp_path, monkeypatch):
     assert "UserKnownHostsFile=nul" in args
 
 
+def test_null_device_follows_the_ssh_that_is_launched(tmp_path, monkeypatch):
+    """Under Git Bash, Git's MSYS ssh comes first on PATH, but System32
+    OpenSSH is the client launched, and it needs `nul`, not `/dev/null`."""
+    git_bin, openssh = tmp_path / "git", tmp_path / "openssh"
+    for folder in (git_bin, openssh):
+        folder.mkdir()
+        (folder / "ssh.exe").write_bytes(b"")
+    (git_bin / "msys-2.0.dll").write_bytes(b"")
+    native = str(openssh / "ssh.exe")
+    monkeypatch.setattr(ssh.sys, "platform", "win32")
+    monkeypatch.setattr(ssh.os, "devnull", "nul")
+    monkeypatch.setattr(ssh, "_ssh_executable", lambda: native)
+    monkeypatch.setattr(
+        ssh.shutil, "which", lambda cmd: str(git_bin / "ssh.exe") if cmd == "ssh" else cmd
+    )
+    args = ssh._ssh_base_args("proxy", None)
+    assert args[0] == native
+    assert "UserKnownHostsFile=nul" in args
+
+
 def test_rm_handlers_register_available_signals(mocker):
     register = mocker.patch.object(ssh.signal, "signal")
     ssh._install_rm_signal_handlers(mocker.Mock())

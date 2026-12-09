@@ -527,16 +527,18 @@ def _ssh_executable() -> str:
 
 
 def _ssh_null_device() -> str:
-    """Null device path understood by the ``ssh`` on PATH.
+    """Null device path understood by the ``ssh`` that ``_ssh_executable`` launches.
 
     Native Windows OpenSSH wants ``nul``, but MSYS/Cygwin builds (Git for
     Windows' ``/usr/bin/ssh``) treat ``nul`` as a regular file and write the
     host key into ``./nul``. Those builds ship ``msys-2.0.dll`` or
-    ``cygwin1.dll`` next to ``ssh.exe`` and understand ``/dev/null``.
+    ``cygwin1.dll`` next to ``ssh.exe`` and understand ``/dev/null``. The
+    first ``ssh`` on PATH is not the one to ask: under Git Bash it is the
+    MSYS build, while System32 OpenSSH is the one launched.
     """
     if sys.platform != "win32":
         return os.devnull
-    ssh_path = shutil.which("ssh")
+    ssh_path = shutil.which(_ssh_executable())
     if ssh_path:
         bin_dir = os.path.dirname(ssh_path)
         if any(
