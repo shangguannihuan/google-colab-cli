@@ -982,12 +982,17 @@ def test_clear_oauth_token_removes_legacy_before_keyring_error(
 def test_clear_oauth_token_timeout_does_not_delete_after_timeout(
     mocker, monkeypatch, tmp_path, capsys
 ):
-    """A delete thread that unblocks after timing out must not call delete_password."""
+    """A delete thread that unblocks after timing out must not call delete_password.
+
+    spec= reads every attribute of SecretService.Keyring, and its priority
+    raises without SecretStorage installed (Windows, macOS), so it is pinned.
+    """
     from keyring.backends import SecretService
 
     monkeypatch.setattr("colab_cli.auth.LEGACY_TOKEN_PATH", str(tmp_path / "none.json"))
     mocker.patch("colab_cli.auth.sys.platform", "linux")
     mocker.patch("colab_cli.auth.KEYRING_TIMEOUT_SECONDS", 0.05)
+    mocker.patch.object(SecretService.Keyring, "priority", 5)
 
     backend = MagicMock(spec=SecretService.Keyring)
     m_keyring = mocker.patch("colab_cli.auth.keyring")
