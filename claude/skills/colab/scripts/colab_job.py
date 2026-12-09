@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -221,12 +222,18 @@ def cmd_start(args) -> int:
     if not args.command or args.command == ["--"]:
         print("colab_job.py start: missing command after --", file=sys.stderr)
         return 2
+    mounts = _git_bash_mounts()
     for spec in args.upload or []:
-        if _looks_like_drive(spec):
+        if mounts and ";" in spec:
+            local, sep, remote = spec.partition(";")
+            remote = remote.replace("\\", "/")
+        elif _looks_like_drive(spec):
             local, sep, remote = _split_drive(spec)
         else:
             local, sep, remote = spec.partition(":")
-        if not sep:
+        if sep:
+            remote = _to_remote(remote, mounts)
+        else:
             remote = "/content/" + os.path.basename(local.replace("\\", "/"))
         r = subprocess.run(_colab_base(args) + ["upload", "-s", args.session, local, remote])
         if r.returncode != 0:
@@ -234,8 +241,10 @@ def cmd_start(args) -> int:
             return 2
     job = args.job or time.strftime("job-%m%d-%H%M%S-") + uuid.uuid4().hex[:4]
     command = args.command[1:] if args.command[0] == "--" else args.command
+    command = [_to_remote(a, mounts) for a in command]
     line = command[0] if len(command) == 1 else _bash_join(command)
-    data, text = _remote(args, "start", CJ_JOB=job, CJ_CMD=line, CJ_CWD=args.cwd)
+    cwd = _to_remote(args.cwd, mounts)
+    data, text = _remote(args, "start", CJ_JOB=job, CJ_CMD=line, CJ_CWD=cwd)
     _emit(data, text)
     if data.get("state") in ("failed", "lost"):
         return _exit_for(data)
@@ -249,6 +258,39 @@ def _looks_like_drive(spec: str) -> bool:
 def _split_drive(spec: str) -> tuple[str, str, str]:
     local, sep, remote = spec[2:].partition(":")
     return spec[:2] + local, sep, remote
+
+
+def _git_bash_mounts() -> list[tuple[str, str]]:
+    """(Windows path, POSIX path) of the mounts Git Bash expands, if it ran us.
+
+    Git Bash rewrites arguments that look like POSIX paths before it starts a
+    Windows program such as python: `/content/x` arrives as
+    `C:/Program Files/Git/content/x`, and `LOCAL:/content/x` as a Windows
+    path list, with `;` between the two. Paths on the VM never
+    name a drive, so values meant for the VM get the rewriting undone, as
+    colab_cli/msys.py does for the colab CLI.
+    """
+    cygpath = shutil.which("cygpath") if os.environ.get("MSYSTEM") else None
+    if not cygpath:
+        return []
+    mounts = []
+    for posix in ("/tmp", "/"):
+        try:
+            out = subprocess.run([cygpath, "-m", posix], capture_output=True,
+                                 text=True, timeout=10, check=True).stdout
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if out.strip().rstrip("/"):
+            mounts.append((out.strip().rstrip("/"), posix.rstrip("/")))
+    return mounts
+
+
+def _to_remote(value: str, mounts: list[tuple[str, str]]) -> str:
+    for windows, posix in mounts:
+        prefix = re.escape(windows)
+        value = re.sub(prefix + "(?=/)", lambda _: posix, value, flags=re.I)
+        value = re.sub(prefix + "$", lambda _: posix or "/", value, flags=re.I)
+    return value
 
 
 def _bash_join(argv: list[str]) -> str:

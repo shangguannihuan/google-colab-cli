@@ -12,6 +12,12 @@ compute units), `colab stop` releases it. Kernel state (imports, variables)
 persists across `colab exec` calls on the same session. Remote working
 directory is `/content`.
 
+Commands may print `[colab] A new version of Colab CLI is available ... Run
+'uv tool install -U google-colab-cli'` (on stdout). Ignore it, and never run
+that or `colab update --install`: it replaces this Windows port with the
+PyPI build. To update, merge upstream into the `windows-port` checkout and
+reinstall it with `uv tool install --force <checkout>`.
+
 Full official reference: run `colab skill` (long; read the relevant part only
 when something below doesn't cover it). `colab help <cmd>` for flags.
 
@@ -67,8 +73,15 @@ Windows specifics:
   and pass it; this avoids PowerShell/Bash quoting and `!` history expansion.
   Files are read as UTF-8, so Chinese text is fine.
 - Piped output from `colab` is UTF-8 on this port.
-- In the Bash tool (Git Bash), upstream examples work as-is. In PowerShell,
-  pipe with `Get-Content file.py | colab exec -s S` only if you must.
+- Git Bash rewrites arguments that start with `/` into Windows paths before
+  any Windows program sees them (`/content/x` arrives as
+  `C:/Program Files/Git/content/x`). `colab` and `colab_job.py` undo that for
+  everything bound for the VM (remote paths, `--env` values, `run`, `ssh --`
+  and job arguments, `--cwd`, `--upload LOCAL:REMOTE`), so the examples here
+  work as written in the Bash tool; local paths may be relative, `C:/...` or
+  `/c/...`. Other Windows programs (plain `python -c`, etc.) still get the
+  rewritten form. In PowerShell, pipe with `Get-Content file.py | colab exec
+  -s S` only if you must.
 - Pass untrusted values with `--env NAME=VALUE` and read `os.environ` on the VM —
   never interpolate them into code or shell lines.
 
@@ -131,7 +144,7 @@ colab stop -s gpu1
 | 401/403 | Auth/scopes. `colab whoami`; ask the user to sign in again (`colab logout`, then `colab sessions`). Never "fix" with `colab auth` (that's VM-side GCP creds). |
 | "Session not found" / 404 | VM was reclaimed. `colab sessions`, then `colab new`; jobs and files on it are gone. |
 | Kernel wedged / exec timeout | `colab restart-kernel -s S` (keeps VM and files). |
-| ssh 429 / no ssh key | Fall back to `!cmd` lines in a file run via `colab exec -f`. |
+| ssh 429 / `no SSH public key found` | `colab ssh` needs `~/.ssh/id_<type>.pub` (e.g. `id_ed25519`) or `--identity PATH`; creating a key is the user's call. Meanwhile fall back to `!cmd` lines in a file run via `colab exec -f`. |
 | Something unclear | `colab log -s S -n 20` (structured event history), `colab status -s S`. |
 
 Isolate parallel experiments with the global flag `colab --config <path> ...`
