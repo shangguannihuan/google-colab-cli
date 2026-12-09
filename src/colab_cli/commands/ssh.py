@@ -53,6 +53,7 @@ import uuid
 from colab_cli.auth import AuthProvider
 from colab_cli.client import COLAB_CLIENT_AGENT_HEADER
 from colab_cli.commands import execution
+from colab_cli.msys import to_remote
 from colab_cli.state import SessionState
 import typer
 from typing_extensions import Annotated
@@ -587,6 +588,7 @@ def _run_remote_command(
     tty = execution.is_stdin_tty() and execution.is_stdout_tty()
     ssh_args.append("-t" if tty else "-T")
     ssh_args.append(_SSH_HOST)
+    cmd = [to_remote(c) for c in cmd]
     line = cmd[0] if len(cmd) == 1 else shlex.join(cmd)
     ssh_args.append(f"cd {_DEFAULT_REMOTE_DIR} 2>/dev/null; {line}")
     return subprocess.call(ssh_args)

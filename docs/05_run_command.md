@@ -1,5 +1,6 @@
 ---
 log:
+2026-12-08: Under Git Bash, `SCRIPT_ARGS` and `--env` values go through `colab_cli.msys.to_remote`, which undoes its rewriting of POSIX-looking arguments, so `colab run train.py --out /content/ckpt` passes `/content/ckpt` rather than `C:/Program Files/Git/content/ckpt`.
 2026-11-23: Moved CPython `SystemExit` helpers (`_exit_code_from_outputs`, `_make_script_output_hook`) to `commands/execution.py` so `colab exec` and `colab run` share identical exit-code and `stderr` message semantics (including printing non-integer `sys.exit("msg")` messages to `stderr`).
 2026-09-25: Removed keep-alive daemon spawning from session allocation and teardown. `--keep` remains supported and skips unassignment on completion.
 2026-08-09: Added `--high-mem` flag (passthrough to session creation; sends `shape=hm` on assign when supported).
@@ -29,7 +30,7 @@ colab run [OPTIONS] SCRIPT [SCRIPT_ARGS]...
 | Flag | Type | Default | Purpose |
 |---|---|---|---|
 | `SCRIPT` | positional | — | Local path to a `.py` file. Required. |
-| `SCRIPT_ARGS` | variadic | — | Extra args forwarded to the script as `sys.argv[1:]`. |
+| `SCRIPT_ARGS` | variadic | — | Extra args forwarded to the script as `sys.argv[1:]`. Under Git Bash its rewriting of POSIX paths is undone first (`colab_cli.msys`). |
 | `-s`, `--session` | str | auto | Name the ephemeral session (helpful with `--keep`). Auto-generated as `run-<6 hex>` if omitted. |
 | `--gpu` | str | None | Same set as `colab new --gpu` (T4, L4, G4, H100, A100). |
 | `--tpu` | str | None | Same set as `colab new --tpu` (v5e1, v6e1). |

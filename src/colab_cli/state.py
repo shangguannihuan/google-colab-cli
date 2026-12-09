@@ -81,7 +81,7 @@ class _LockedFileStore:
         make_private(self.path)
 
     def _ensure_dir(self):
-        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
 
     def _write_data(self, f: IO, data: str):
         f.seek(0)

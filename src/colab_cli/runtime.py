@@ -25,6 +25,10 @@ import requests
 _WAIT_SLICE_SEC = 1.0
 # Kernel states that end any execution in progress.
 _KERNEL_GONE = frozenset({"dead", "restarting"})
+# How long to wait for the kernel's websocket to open. jupyter_kernel_client
+# waits only its 10 s request timeout and then carries on regardless; a kernel
+# on a newly assigned VM has taken over 30 s to accept the connection.
+_KERNEL_CONNECT_TIMEOUT_SEC = 120.0
 
 
 class ColabRuntime:
@@ -93,6 +97,30 @@ class ColabRuntime:
 
         wsclient.kernel_socket.on_message = hooked_on_message
 
+    def _wait_until_connected(self) -> None:
+        """Block until the kernel's websocket is open, or raise ConnectionError.
+
+        Anything sent before the websocket opens is lost, and the first
+        execution then fails with "Connection was lost." On failure this
+        closes the websocket first: its thread is not a daemon, so a live one
+        would keep the process from exiting after the error.
+        """
+        client = self._kernel_client._manager.client
+        deadline = time.monotonic() + _KERNEL_CONNECT_TIMEOUT_SEC
+        while not client.connection_ready.wait(timeout=_WAIT_SLICE_SEC):
+            thread = getattr(client, "connection_thread", None)
+            if thread is not None and not thread.is_alive():
+                reason = "the websocket closed before it opened"
+            elif time.monotonic() >= deadline:
+                reason = f"no connection after {_KERNEL_CONNECT_TIMEOUT_SEC:g}s"
+            else:
+                continue
+            self.stop()
+            raise ConnectionError(
+                f"Could not connect to the kernel: {reason}. "
+                "Check the session with 'colab status'."
+            )
+
     @property
     def kernel_client(self):
         if not self._kernel_client:
@@ -158,6 +186,10 @@ class ColabRuntime:
                         )
                         if self.on_session_started:
                             self.on_session_started(self.session_id)
+
+                    # After the IDs are saved: if the kernel is still starting
+                    # when this gives up, the next call reuses it.
+                    self._wait_until_connected()
                     break
                 except (
                     requests.exceptions.ReadTimeout,

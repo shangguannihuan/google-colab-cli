@@ -24,6 +24,7 @@ from rich.console import Console
 from typing import List, Optional
 from typing_extensions import Annotated
 
+from colab_cli.msys import to_remote
 from colab_cli.runtime import ColabRuntime
 from colab_cli.utils import handle_image, is_terminal_error, render_display_data
 
@@ -55,6 +56,7 @@ def _parse_env_vars(env: Optional[List[str]]) -> dict[str, str]:
             raise typer.Exit(2)
 
         key, value = item.split("=", 1)
+        value = to_remote(value)
         if not ENV_KEY_REGEX.fullmatch(key):
             typer.echo(
                 f"[colab] Invalid --env key {key!r}. Expected a valid "
@@ -298,6 +300,9 @@ def exec_command(
             "os.makedirs('/content', exist_ok=True); os.chdir('/content')"
         )
     except Exception as e:
+        # The websocket thread is not a daemon: close it, or the process
+        # cannot exit after reporting the error.
+        runtime.stop()
         if is_terminal_error(e):
             typer.echo(
                 f"[colab] Session '{name}' appears to be lost (404/401). Cleaning up."
@@ -404,6 +409,7 @@ def repl(
             "import os; os.makedirs('/content', exist_ok=True); os.chdir('/content')"
         )
     except Exception as e:
+        runtime.stop()
         if is_terminal_error(e):
             typer.echo(
                 f"[colab] Session '{name}' appears to be lost (404/401). Cleaning up."

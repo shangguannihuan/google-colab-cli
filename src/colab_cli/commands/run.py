@@ -57,6 +57,7 @@ from colab_cli.commands.session import (
     TPU_ACCELERATORS,
     resolve_runtime_options,
 )
+from colab_cli.msys import to_remote
 from colab_cli.runtime import ColabRuntime
 from colab_cli.state import SessionState
 from colab_cli.utils import get_status_code, is_terminal_error
@@ -237,6 +238,7 @@ def run_command(
 
     script_args = script_args or []
     script_args, inline_env = _extract_env_args_from_script_args(script_args)
+    script_args = [to_remote(a) for a in script_args]
     env_vars = _parse_env_vars([*(env or []), *inline_env])
 
     # AGENTS.md item 10: validate locally BEFORE allocating a VM. A typo'd

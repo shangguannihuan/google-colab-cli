@@ -1,5 +1,6 @@
 ---
 log:
+2026-12-08: `ColabRuntime.kernel_client` now waits up to 120 s (`_KERNEL_CONNECT_TIMEOUT_SEC`) for the kernel websocket to open before anything is sent, and fails fast with `ConnectionError` if it closes unopened. `jupyter_kernel_client` waits only its 10 s request timeout and then carries on, so on a newly assigned VM whose kernel took about 33 s to accept the websocket the first `colab exec` sent its prelude too early and failed with "Connection was lost." `exec` and `repl` now stop the runtime when the prelude fails: the websocket thread is not a daemon, and leaving it open kept the process from exiting after the error.
 2026-11-23: Shared `colab run`'s CPython `SystemExit` handling (`_exit_code_from_outputs`, `_make_script_output_hook`) with `colab exec` and muted IPython's `"To exit: use ..."` warning during `exec` setup. Because a persistent IPython kernel catches `SystemExit` and emits it as `output_type == "error"` to avoid killing the kernel process, treating every kernel error output as exit 1 wrongly failed scripts that call `sys.exit(0)` (e.g. `argparse --help`, `unittest.main()`) and collapsed `sys.exit(N)` codes into 1.
 
 2026-11-23: `colab exec` now exits 1 when executed code produces a kernel `error` output (after recording history and saving `*_output.ipynb` for notebooks, stopping further notebook cells) (#250).
@@ -24,6 +25,7 @@ Execution involves sending Python code (or shell commands) to the Jupyter kernel
 
 ### 1. REPL (`colab repl`)
 - **Transport**: WebSockets (using `websockets` library if allowed, or a custom `http.client` based long-polling implementation if we're strictly stdlib).
+- **Connection readiness**: `ColabRuntime.kernel_client` returns only once the kernel websocket is open (at most `_KERNEL_CONNECT_TIMEOUT_SEC`, 120 s; a new VM's kernel has taken about 33 s). If the websocket closes unopened or never opens, it is closed and `ConnectionError` is raised. Every caller must call `runtime.stop()` on all error paths too: the websocket thread is not a daemon, so an open one keeps the process alive.
 - **Communication**: Jupyter Kernel Messaging Protocol.
     - `execute_request`: Send code string.
     - `execute_reply`: Get status.
@@ -53,6 +55,8 @@ TDD is mandatory for all execution features.
 
 ### 1. Mock Kernel Client
 - **Test Case**: Verify `ColabRuntime` correctly sends an `execute_request` message over the websocket.
+- **Test Case**: Verify `ColabRuntime.kernel_client` waits for a websocket that opens after the library's 10 s, and closes one that never opens (or whose thread ends) before raising `ConnectionError`.
+- **Test Case**: Verify `colab exec` and `colab repl` stop the runtime when the `/content` prelude fails.
 - **Test Case**: Verify `iopub.stream` messages are correctly handled and printed to `stdout` in real-time.
 - **Test Case**: Verify `display_data` (specifically `image/png`) triggers the correct local handling (saving or display).
 - **Test Case**: Verify `colab exec` exits with status 1 when the kernel emits an `error` output, and halts multi-cell `.ipynb` execution at the failing cell while still saving `*_output.ipynb`.

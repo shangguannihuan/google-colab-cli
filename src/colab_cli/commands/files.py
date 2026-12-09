@@ -21,6 +21,7 @@ from typing import Optional
 from typing_extensions import Annotated
 
 from colab_cli.contents import ContentsClient
+from colab_cli.msys import to_remote
 
 
 def ls(
@@ -30,6 +31,7 @@ def ls(
     path: Annotated[str, typer.Argument(help="Remote path to list")] = "content",
 ):
     """List files in a session"""
+    path = to_remote(path)
     from colab_cli.common import state
 
     name = state.resolve_session(session)
@@ -59,6 +61,7 @@ def rm(
     path: Annotated[str, typer.Argument(help="Remote path to remove")] = ...,
 ):
     """Remove a remote file"""
+    path = to_remote(path)
     from colab_cli.common import state
 
     name = state.resolve_session(session)
@@ -81,6 +84,7 @@ def upload(
     remote_path: Annotated[str, typer.Argument(help="Remote path to upload to")] = ...,
 ):
     """Upload a file to a session"""
+    remote_path = to_remote(remote_path)
     from colab_cli.common import state
 
     name = state.resolve_session(session)
@@ -114,6 +118,7 @@ def download(
     ] = ...,
 ):
     """Download a file from a session"""
+    remote_path = to_remote(remote_path)
     from colab_cli.common import state
 
     name = state.resolve_session(session)
@@ -139,6 +144,7 @@ def edit(
     remote_path: Annotated[str, typer.Argument(help="Remote path to edit")] = ...,
 ):
     """Edit a file on a running Colab session"""
+    remote_path = to_remote(remote_path)
     from colab_cli.common import state
 
     name = state.resolve_session(session)

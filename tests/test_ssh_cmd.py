@@ -27,6 +27,7 @@ from urllib.parse import parse_qs, urlparse
 
 from colab_cli.cli import app
 from colab_cli.commands import execution
+from colab_cli import msys
 from colab_cli.commands import ssh as ssh_module
 from colab_cli.common import State
 import pytest
@@ -201,3 +202,16 @@ def test_cli_update_check_for_ssh_follows_stdout_tty(mocker, cmd, tty):
     mocker.patch("subprocess.call", return_value=0)
     runner.invoke(app, ["ssh", "-s", "s1", *cmd])
     assert check.called is tty
+
+
+def test_run_remote_command_undoes_git_bash_path_rewrites(mocker, monkeypatch):
+    """`colab ssh -- ls /content` in Git Bash arrives as C:/Program Files/Git/content."""
+    monkeypatch.setenv("MSYSTEM", "MINGW64")
+    monkeypatch.setattr(
+        msys, "_rewritten_mounts", lambda: (("C:/Program Files/Git", ""),)
+    )
+    call = mocker.patch("subprocess.call", return_value=0)
+    ssh_module._run_remote_command(
+        _make_session(), None, ["ls", "C:/Program Files/Git/content"]
+    )
+    assert call.call_args.args[0][-1].endswith("; ls /content")

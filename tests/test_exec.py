@@ -455,3 +455,26 @@ def test_cli_exec_timeout(mock_store, mock_runtime_class, mock_common_state, tmp
     mock_runtime.execute_code.assert_any_call(
         "print('hello')", output_hook=ANY, timeout=3600.0
     )
+
+
+def test_cli_exec_closes_the_runtime_when_the_prelude_fails(
+    mock_store, mock_runtime_class, mock_common_state, tmp_path
+):
+    """The websocket thread is not a daemon: left open, the process hangs
+    after reporting the error instead of exiting."""
+    mock_session = MagicMock()
+    mock_session.name = "s1"
+    mock_store.get.return_value = mock_session
+    mock_common_state.resolve_session.return_value = "s1"
+    mock_runtime = mock_runtime_class.return_value
+    mock_runtime.execute_code.side_effect = RuntimeError("Connection was lost.")
+
+    script = tmp_path / "script.py"
+    script.write_text("print('hello')")
+
+    result = runner.invoke(app, ["exec", "-s", "s1", "-f", str(script)])
+
+    assert result.exit_code != 0
+    assert isinstance(result.exception, RuntimeError)
+    mock_runtime.stop.assert_called_once()
+    assert mock_runtime.execute_code.call_count == 1

@@ -1,5 +1,6 @@
 ---
 log:
+2026-12-08: Under Git Bash, `-- CMD` arguments go through `colab_cli.msys.to_remote`, so `colab ssh -- ls /content` lists `/content` instead of `C:/Program Files/Git/content`.
 2026-11-23: Updated `integration/repro_windows_ssh/test.py` to check cached OAuth2 credentials via the OS `keyring` (`KEYRING_SERVICE_NAME` / `KEYRING_USERNAME`) instead of the removed `TOKEN_CONFIG_PATH`, and added portable import and prerequisite-skip regression tests in `tests/test_windows_ssh.py`.
 2026-11-09: `--identity/-i` now accepts either a `.pub` public key or a private key path: `_resolve_pubkey` reads the `.pub` file directly when present before falling back to `_pubkey_from_identity` (`ssh-keygen -y -f`), and `_ssh_base_args` strips `.pub` for `ssh -i` when the sibling private key exists on disk.
 2026-10-29: Removed the `colab console` subcommand, so `colab ssh` is the interactive shell on the runtime. Dropped console behavior from the Windows validation caveat.
@@ -68,6 +69,9 @@ session (never creating one); every word from CMD on goes to CMD, flags too.
 - One argument is a shell command line (`-- 'ls / | wc -l'`); several are an
   exact argv, so `*`, `~` and `$VAR` in separate arguments are not expanded.
   Scripts can also pipe in: `echo cmd | colab ssh -s NAME -- bash`.
+- Under Git Bash, arguments it rewrote as Windows paths (`/content` arrives as
+  `C:/Program Files/Git/content`) are turned back (`colab_cli.msys`). A single
+  command-line argument such as `'ls /content'` is not rewritten by Git Bash.
 - `-t` only when stdin and stdout are terminals; otherwise no PTY, so piped
   output is byte-exact. The exit status is CMD's; 255 means an ssh error or a
   remote command killed by a signal (e.g. SIGPIPE from `| head`).
