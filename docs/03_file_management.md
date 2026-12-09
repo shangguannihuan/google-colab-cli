@@ -1,3 +1,7 @@
+---
+log:
+2026-12-08: Remote paths given to `ls`, `rm`, `upload`, `download` and `edit` go through `colab_cli.msys.to_remote`, which undoes Git Bash's path rewriting; before this, `colab ls /content/x` typed in Git Bash listed `C:/Program Files/Git/content/x` and failed.
+---
 # Design: File Management (`ls`, `rm`, `upload`, `download`, `edit`)
 
 ## Overview
@@ -41,6 +45,9 @@ File management on the Colab VM will be implemented using the Jupyter Contents A
 - **Approach**: Combines downloading the remote file, opening it in the user's `$EDITOR` locally, and subsequently uploading the changed file if modifications were made.
 - **State tracking**: Uses a SHA-256 hash to track file changes securely and deterministically between before and after the editor is invoked.
 - **Fallbacks**: Creates an empty local temporary file if the target file on the Colab runtime doesn't exist yet, essentially acting like `touch`.
+
+### 6. Remote paths under Git Bash (Windows)
+Git Bash rewrites arguments that look like POSIX paths before it starts a Windows program (`/content/x` arrives as `C:/Program Files/Git/content/x`). The remote path arguments of `ls`, `rm`, `upload`, `download` and `edit` go through `colab_cli.msys.to_remote`, which, when `MSYSTEM` is set, maps the Windows paths of the `/tmp` and `/` mounts (from `cygpath -m`) back to POSIX. A path on the VM never names a Windows drive, so this cannot misread a real remote path. Local paths are used as Git Bash passed them.
 
 ## Implementation Details
 - **Base URL**: The backend URL obtained during session assignment.

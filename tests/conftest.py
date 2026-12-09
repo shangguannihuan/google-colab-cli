@@ -70,6 +70,16 @@ def isolate_keyring():
 
 
 @pytest.fixture(autouse=True)
+def _outside_git_bash(monkeypatch):
+    """Run as from PowerShell even under Git Bash: no MSYS path rewriting.
+
+    colab_cli.msys reverses Git Bash's rewriting only when MSYSTEM is set;
+    tests that need it set it themselves.
+    """
+    monkeypatch.delenv("MSYSTEM", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def mock_common_state(mocker):
     # Patch the state singleton in common.py
     mock_state = mocker.patch("colab_cli.common.state")
